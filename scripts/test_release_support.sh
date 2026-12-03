@@ -6,6 +6,7 @@ trap 'rm -rf "$TEST_BUILD"' EXIT
 swiftc -swift-version 5 -module-cache-path "$TEST_BUILD/module-cache" \
   Sources/EeveeSpotify/Shrubify3/ReplayPlaybackBoundary.swift \
   Sources/EeveeSpotify/Shared/Helpers/URLSessionHelper.swift \
+  Sources/EeveeSpotify/Shared/Helpers/ConfigCacheToken.swift \
   Sources/EeveeSpotify/Shared/Models/Extensions/URL+Extension.swift \
   Sources/EeveeSpotify/Premium/Helpers/ServerSidedFeaturePolicy.swift \
   Tests/ReleaseSupport/main.swift -o "$TEST_BUILD/release-tests"

@@ -14,6 +14,7 @@ extension UserDefaults {
     private static let hasShownCommonIssuesTipKey = "hasShownCommonIssuesTip"
     private static let hasPatchedBootstrapKey = "eeveeHasPatchedBootstrap"
     private static let cachedCustomizeDataKey = "eeveeCachedCustomizeData"
+    private static let cachedCustomizeTokenKey = "eeveeCachedCustomizeToken"
     private static let iconNamePrettifyKey = "iconNamePrettify"
     private static let cleanShareLinksKey = "cleanShareLinks"
 
@@ -94,6 +95,20 @@ extension UserDefaults {
                 container.set(newValue, forKey: cachedCustomizeDataKey)
             } else {
                 container.removeObject(forKey: cachedCustomizeDataKey)
+            }
+        }
+    }
+
+    /// Fingerprint of the bearer token that produced `cachedCustomizeData`.
+    /// Stored alongside the body so a warm relaunch can tell whether the
+    /// persisted configuration belongs to the current account.
+    static var cachedCustomizeToken: String? {
+        get { container.string(forKey: cachedCustomizeTokenKey) }
+        set {
+            if let newValue {
+                container.set(newValue, forKey: cachedCustomizeTokenKey)
+            } else {
+                container.removeObject(forKey: cachedCustomizeTokenKey)
             }
         }
     }

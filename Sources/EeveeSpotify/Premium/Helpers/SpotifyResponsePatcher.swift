@@ -8,19 +8,32 @@ enum SpotifyResponsePatcher {
     private static var customize: Data?
     private static var customizeToken: String?
 
-    // Reuse only within this process and bearer-token context. Old persisted
-    // configuration can describe another account, Spotify build or tab registry.
+    /// Patched customize must survive a warm relaunch: Spotify revalidates it
+    /// with ETag and answers 304 with no body, so without the persisted copy its
+    /// unpatched disk cache (ads + free-tier flags) wins. Every copy is bound to
+    /// a fingerprint of the bearer token that produced it, so a different
+    /// account or a stale configuration never gets replayed.
     static var cachedCustomizeData: Data? {
         get {
-            let token = spotifyAccessToken
+            let fingerprint = ConfigCacheToken.fingerprint(spotifyAccessToken)
             lock.lock(); defer { lock.unlock() }
-            return token != nil && token == customizeToken ? customize : nil
+            if let customize, customizeToken == fingerprint {
+                return customize
+            }
+            guard let persisted = UserDefaults.cachedCustomizeData,
+                  let fingerprint,
+                  UserDefaults.cachedCustomizeToken == fingerprint else {
+                return nil
+            }
+            return persisted
         }
         set {
-            let token = spotifyAccessToken
+            let fingerprint = ConfigCacheToken.fingerprint(spotifyAccessToken)
             lock.lock(); defer { lock.unlock() }
             customize = newValue
-            customizeToken = token
+            customizeToken = newValue == nil ? nil : fingerprint
+            UserDefaults.cachedCustomizeData = newValue
+            UserDefaults.cachedCustomizeToken = newValue == nil ? nil : fingerprint
         }
     }
 
@@ -37,8 +50,14 @@ enum SpotifyResponsePatcher {
         // Required signup, access-point lookup and configuration requests must
         // keep working regardless of how long the user has had the app open.
         if elapsed > 30 {
+            // Opt-in 3.0.6 parity: when the bundled Premium configuration is
+            // enabled, keep answering account validation with the synthetic OK
+            // so the backend cannot downgrade the spoofed entitlement. Left
+            // alone by default to preserve 4.x reconnect behaviour.
+            let fullPremium = UserDefaults.overwriteConfiguration
             return url.isOndemandSelector || url.isTrialsFacade || url.isPremiumMarketing
                 || url.isPendragonFetchMessageList
+                || (fullPremium && url.isAccountValidate)
         }
         return false
     }

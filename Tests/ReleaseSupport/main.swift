@@ -6,7 +6,11 @@ func check(_ value: @autoclosure () -> Bool, _ name: String) {
     guard value() else { fatalError("FAILED: " + name) }
 }
 // Active release regressions: task buffering, account policy and Replay boundaries.
-check(!ServerSidedFeaturePolicy.shouldOverwriteResolvedConfiguration(requested: true), "legacy preference cannot replace account navigation configuration")
+check(ServerSidedFeaturePolicy.shouldOverwriteResolvedConfiguration(requested: true), "opted-in overwrite restores Premium configuration flags")
+check(!ServerSidedFeaturePolicy.shouldOverwriteResolvedConfiguration(requested: false), "overwrite stays opt-in")
+check(ConfigCacheToken.fingerprint("bearer-one") == ConfigCacheToken.fingerprint("bearer-one"), "cache token fingerprint is stable")
+check(ConfigCacheToken.fingerprint("bearer-one") != ConfigCacheToken.fingerprint("bearer-two"), "cache token fingerprint differs per token")
+check(ConfigCacheToken.fingerprint(nil) == nil, "missing token has no fingerprint")
 for route in ["https://spclient.wg.spotify.com/esperanto/metadata/get", "https://spclient.wg.spotify.com/esperanto/load"] {
     check(!URL(string: route)!.isAdRelated, "ordinary Esperanto request permitted")
 }
