@@ -129,7 +129,11 @@ jobs:
     name: Compile Shrubify and inject selected Spotify IPA
     needs: plan
     if: ${{ needs.plan.outputs.build == 'true' }}
-    runs-on: macos-15-intel
+    # Homebrew no longer publishes Intel macOS bottles for dpkg/ldid, so an
+    # Intel runner rebuilds them from source and regularly times out on
+    # ftp.gnu.org. arm64 runners get bottles, and the tweak Makefile plus
+    # ipapatch already target/ship arm64.
+    runs-on: macos-15
     env:
       THEOS: ${{ github.workspace }}/theos
       SWIFTPROTOBUF_VERSION: '1.29.0'
