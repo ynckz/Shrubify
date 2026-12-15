@@ -122,6 +122,13 @@
   drop the cache when patching/overwrite settings change.
 - With overwrite enabled, resume the 3.0.6 synthetic account-validation reply
   so the backend cannot downgrade the spoofed entitlement.
+- Patch the transport Spotify 9.2.x actually uses. The RPC delegate moved from
+  `SPTDataLoaderService` to `SPTCoreURLSessionDataDelegate`, so no bootstrap,
+  customize or browse feed reached the patcher: the account stayed on the Free
+  plan and home-feed ads came back. 9.2 now activates premium patching groups
+  up front instead of waiting for a bootstrap response the old delegate never
+  delivers, and one task is owned by exactly one transport hook so a body can
+  never be buffered or delivered twice.
 - Update release and policy regressions for the restored opt-in behaviour.
 
 # 4.0.0

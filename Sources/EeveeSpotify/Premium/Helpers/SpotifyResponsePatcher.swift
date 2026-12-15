@@ -92,7 +92,14 @@ enum SpotifyResponsePatcher {
     }
 
     static func shouldModify(_ url: URL) -> Bool {
-        let shouldPatchPremium = BasePremiumPatchingGroup.isActive || PremiumBootstrapGroup.isActive
+        // Patching groups are activated up front on 9.2 (the bootstrap delegate
+        // never fires there), so the user setting is the authoritative signal.
+        let premiumEnabled = UserDefaults.patchType.isPatching
+            || BasePremiumPatchingGroup.isActive
+            || PremiumBootstrapGroup.isActive
+        // First launch with no stored choice: buffer the bootstrap so the
+        // account type can be read and patching enabled or disabled.
+        let bootstrapProbe = url.isBootstrap && UserDefaults.patchType == .notSet
         let shouldReplaceLyrics = BaseLyricsGroup.isActive
         let isDAC = url.path.lowercased().contains("/dac/view/v1/")
 
@@ -100,7 +107,8 @@ enum SpotifyResponsePatcher {
                 || (shouldReplaceLyrics && UserDefaults.shouldReplaceLyrics)))
             // Local plan branding is independent of account entitlement patching.
             || url.isPremiumPlanRow || url.isPremiumBadge || url.isPlanOverview
-            || (shouldPatchPremium && (
+            || bootstrapProbe
+            || (premiumEnabled && (
                 url.isBootstrap || url.isCustomize ||
                 url.isPremiumPlanRow || url.isPremiumBadge || url.isPlanOverview ||
                 isDAC
@@ -165,8 +173,21 @@ enum SpotifyResponsePatcher {
         }
         if url.isBootstrap {
             var msg = try BootstrapMessage(serializedBytes: buffer)
+            // On 9.2 the legacy bootstrap delegate never fires, so the
+            // first-run "is this account already Premium?" decision happens
+            // here instead of in SpotifySessionDelegateBootstrapHook.
+            if UserDefaults.patchType == .notSet {
+                if msg.attributes["type"]?.stringValue == "premium" {
+                    UserDefaults.patchType = .disabled
+                    showHavePremiumPopUp()
+                } else {
+                    UserDefaults.patchType = .requests
+                    DispatchQueue.main.async { activatePremiumPatchingGroup() }
+                }
+            }
             UserDefaults.hasPatchedBootstrap = true
             if UserDefaults.patchType == .requests {
+                writeDebugLog("[BOOTSTRAP] Patching bootstrap UCS response (transport)")
                 modifyRemoteConfiguration(&msg.ucsResponse)
             }
             return PatchResult(data: try msg.serializedBytes(), tag: .bootstrap)
@@ -176,6 +197,7 @@ enum SpotifyResponsePatcher {
             modifyRemoteConfiguration(&msg.response)
             let data = try msg.serializedData()
             cachedCustomizeData = data
+            writeDebugLog("[CUSTOMIZE] patched customize response (\(data.count) bytes)")
             return PatchResult(data: data, tag: .customize)
         }
         if url.isPlanOverview {

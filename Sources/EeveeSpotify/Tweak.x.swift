@@ -28,6 +28,8 @@ func exitApplication() {
 
 // Split so bootstrap patching survives UI hooks breaking on a given Spotify build.
 struct ResponseTransportGroup: HookGroup { }
+// Spotify 9.2 moved its RPC data delegate off SPTDataLoaderService.
+struct CoreResponseTransportGroup: HookGroup { }
 struct PremiumBootstrapGroup: HookGroup { }
 struct PremiumUIHooksGroup: HookGroup { }
 
@@ -208,6 +210,21 @@ struct EeveeSpotify: Tweak {
         }
     }
 
+    /// Spotify 9.2.x delivers its RPC responses through
+    /// SPTCoreURLSessionDataDelegate instead of SPTDataLoaderService. Premium
+    /// bodies (bootstrap, customize, browsita/casita feeds) only arrive there,
+    /// so the 9.1 data-loader hooks never saw them: the account stayed on the
+    /// Free plan and home-feed ads were not stripped.
+    static var usesCoreResponseTransport: Bool {
+        let parts = spotifyVersion.split(separator: ".")
+        guard parts.count >= 2,
+              let major = Int(parts[0]),
+              let minor = Int(parts[1]) else {
+            return false
+        }
+        return major > 9 || (major == 9 && minor >= 2)
+    }
+
     // MARK: - Non-fatal hook error handling
     // Orion's default fatalErrors on any failed hook, including DefaultGroup hooks activated before init().
     static func handleError(_ error: OrionHookError) {
@@ -260,6 +277,12 @@ struct EeveeSpotify: Tweak {
         }
         // Ad filtering and the local Shrubify badge also apply with native lyrics.
         ResponseTransportGroup().activate()
+        if EeveeSpotify.usesCoreResponseTransport {
+            // 9.2 moved the app's data delegate; without this hook no premium
+            // body (bootstrap/customize/feeds) reaches the patcher at all.
+            CoreResponseTransportGroup().activate()
+            writeDebugLog("[INIT] Activated core response transport (SPTCoreURLSessionDataDelegate)")
+        }
         activateTelemetryBlock()
         activateTheme()
         // Lightweight, opt-in local statistics timer. No private Spotify hooks required.
@@ -328,9 +351,18 @@ struct EeveeSpotify: Tweak {
 
         if EeveeSpotify.hookTarget == .v91 {
 
-            if UserDefaults.patchType.isPatching {
-                PremiumBootstrapGroup().activate()
-                writeDebugLog("[INIT] Activated PremiumBootstrapGroup")
+            if UserDefaults.patchType.isPatching || UserDefaults.patchType == .notSet {
+                if EeveeSpotify.usesCoreResponseTransport {
+                    // The legacy bootstrap hook lives on SPTDataLoaderService,
+                    // which no longer carries this build's traffic. The response
+                    // transport patches bootstrap/customize itself, so activate
+                    // the groups the bootstrap detection used to switch on.
+                    activatePremiumPatchingGroup()
+                    writeDebugLog("[INIT] Activated premium patching groups (core response transport)")
+                } else {
+                    PremiumBootstrapGroup().activate()
+                    writeDebugLog("[INIT] Activated PremiumBootstrapGroup")
+                }
 
                 if let hub = NSClassFromString("HUBViewModelBuilderImplementation"),
                    class_getInstanceMethod(hub, Selector(("addJSONDictionary:"))) != nil {

@@ -29,7 +29,7 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
     static let targetName = "SPTDataLoaderService"
 
     func URLSession(_ session: URLSession, task: URLSessionDataTask, didCompleteWithError error: Error?) {
-        SpotifySessionTransport.complete(session, task: task, error: error, deliver: { [self] data in
+        SpotifySessionTransport.complete(session, task: task, error: error, owner: "dataloader", deliver: { [self] data in
             orig.URLSession(session, dataTask: task, didReceiveData: data)
         }, finish: { [self] error in
             orig.URLSession(session, task: task, didCompleteWithError: error)
@@ -39,11 +39,11 @@ class SPTDataLoaderServiceHook: ClassHook<NSObject>, SpotifySessionDelegate {
     func URLSession(_ session: URLSession, dataTask task: URLSessionDataTask,
                     didReceiveResponse response: HTTPURLResponse,
                     completionHandler handler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        orig.URLSession(session, dataTask: task, didReceiveResponse: SpotifySessionTransport.response(response, for: task), completionHandler: handler)
+        orig.URLSession(session, dataTask: task, didReceiveResponse: SpotifySessionTransport.response(response, for: task, owner: "dataloader"), completionHandler: handler)
     }
 
     func URLSession(_ session: URLSession, dataTask task: URLSessionDataTask, didReceiveData data: Data) {
-        if SpotifySessionTransport.forwards(data, for: task) {
+        if SpotifySessionTransport.forwards(data, for: task, owner: "dataloader") {
             orig.URLSession(session, dataTask: task, didReceiveData: data)
         }
     }

@@ -1,6 +1,6 @@
 import Orion
 
-private func showHavePremiumPopUp() {
+func showHavePremiumPopUp() {
     PopUpHelper.showPopUp(
         delayed: true,
         message: "have_premium_popup".localized,

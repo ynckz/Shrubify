@@ -5,6 +5,7 @@ import FoundationNetworking
 
 // Only providers, protobufs and patch policy are stand-ins. The callback
 // ordering, buffering and delegate decisions are the production implementation.
+func writeDebugLog(_: String) {}
 func captureAccessToken(from _: URLRequest?) {}
 enum CasitaResponseProbe {
     static func shouldProbe(_: URL) -> Bool { false }

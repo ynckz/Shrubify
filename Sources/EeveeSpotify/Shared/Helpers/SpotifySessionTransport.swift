@@ -6,8 +6,43 @@ import FoundationNetworking
 /// The two Spotify transports expose the same contract. Only their Orion
 /// trampolines differ; buffering, recovery, queue and callback order do not.
 enum SpotifySessionTransport {
+    // One task belongs to exactly one transport hook. 9.2 exposes two delegate
+    // classes whose method chains can overlap; without an owner a body would be
+    // buffered and delivered twice. The owner is the hook that touched the task
+    // first, and only that hook may buffer or replay it.
+    private static let claimLock = NSLock()
+    private static var taskOwners: [ObjectIdentifier: String] = [:]
+
+    private static func owns(_ owner: String, _ task: URLSessionDataTask) -> Bool {
+        let key = ObjectIdentifier(task)
+        claimLock.lock(); defer { claimLock.unlock() }
+        if let existing = taskOwners[key] { return existing == owner }
+        taskOwners[key] = owner
+        return true
+    }
+
+    private static func release(_ owner: String, _ task: URLSessionDataTask) {
+        let key = ObjectIdentifier(task)
+        claimLock.lock(); defer { claimLock.unlock() }
+        if taskOwners[key] == owner { taskOwners.removeValue(forKey: key) }
+    }
+
+    /// Route breadcrumb for the premium bodies only, so a log tells us which
+    /// delegate class actually carries bootstrap/customize on this build.
+    static func logRoute(_ label: String, task: URLSessionDataTask) {
+        guard let url = task.currentRequest?.url,
+              url.isBootstrap || url.isCustomize else { return }
+        writeDebugLog("[TRANSPORT] \(label) → \(url.path)")
+    }
+
     static func complete(_ session: URLSession, task: URLSessionDataTask, error: Error?,
+                         owner: String = "default",
                          deliver: @escaping (Data) -> Void, finish: @escaping (Error?) -> Void) {
+        guard owns(owner, task) else {
+            finish(error)
+            return
+        }
+        defer { release(owner, task) }
         captureAccessToken(from: task.currentRequest)
         let buffer = URLSessionHelper.shared.obtainData(for: task)
         let replay = URLSessionHelper.shared.obtainReplay(for: task)
@@ -52,7 +87,9 @@ enum SpotifySessionTransport {
         finish(nil)
     }
 
-    static func response(_ response: HTTPURLResponse, for task: URLSessionDataTask) -> HTTPURLResponse {
+    static func response(_ response: HTTPURLResponse, for task: URLSessionDataTask,
+                         owner: String = "default") -> HTTPURLResponse {
+        guard owns(owner, task) else { return response }
         captureAccessToken(from: task.currentRequest)
         guard let url = task.currentRequest?.url else {
             return response
@@ -77,7 +114,10 @@ enum SpotifySessionTransport {
     }
 
     /// True means forward this chunk unchanged; otherwise it is buffered or consumed.
-    static func forwards(_ data: Data, for task: URLSessionDataTask) -> Bool {
+    static func forwards(_ data: Data, for task: URLSessionDataTask,
+                         owner: String = "default") -> Bool {
+        // A second delegate hook in the same chain must not re-buffer.
+        guard owns(owner, task) else { return true }
         guard let url = task.currentRequest?.url else { return true }
         if SpotifyResponsePatcher.shouldBlock(url) { return false }
         if CasitaResponseProbe.shouldProbe(url) { CasitaResponseProbe.append(data, for: task) }
