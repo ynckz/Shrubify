@@ -58,6 +58,34 @@ func activateV91ServerSidedReminderIfAvailable() {
     writeDebugLog("[INIT] Activated server-sided download reminder for 9.1.x")
 }
 
+// Hooking a method the class does not implement is fatal, so verify the whole
+// delegate contract before touching SPTCoreURLSessionDataDelegate. Returns
+// whether the patching transport is actually installed.
+@discardableResult
+func activateCoreResponseTransportIfAvailable() -> Bool {
+    guard EeveeSpotify.usesCoreResponseTransport else { return false }
+
+    let className = CoreURLSessionTransportHook.targetName
+    guard let cls = NSClassFromString(className) else {
+        writeDebugLog("[INIT] Core response transport unavailable: missing \(className)")
+        return false
+    }
+
+    let required = [
+        "URLSession:task:didCompleteWithError:",
+        "URLSession:dataTask:didReceiveResponse:completionHandler:",
+        "URLSession:dataTask:didReceiveData:",
+    ]
+    for selector in required where class_getInstanceMethod(cls, NSSelectorFromString(selector)) == nil {
+        writeDebugLog("[INIT] Core response transport unavailable: \(className) lacks \(selector)")
+        return false
+    }
+
+    CoreResponseTransportGroup().activate()
+    writeDebugLog("[INIT] Activated core response transport (\(className))")
+    return true
+}
+
 func activatePremiumPatchingGroup() {
     BasePremiumPatchingGroup().activate()
 
@@ -277,12 +305,7 @@ struct EeveeSpotify: Tweak {
         }
         // Ad filtering and the local Shrubify badge also apply with native lyrics.
         ResponseTransportGroup().activate()
-        if EeveeSpotify.usesCoreResponseTransport {
-            // 9.2 moved the app's data delegate; without this hook no premium
-            // body (bootstrap/customize/feeds) reaches the patcher at all.
-            CoreResponseTransportGroup().activate()
-            writeDebugLog("[INIT] Activated core response transport (SPTCoreURLSessionDataDelegate)")
-        }
+        let coreTransport = activateCoreResponseTransportIfAvailable()
         activateTelemetryBlock()
         activateTheme()
         // Lightweight, opt-in local statistics timer. No private Spotify hooks required.
@@ -352,7 +375,7 @@ struct EeveeSpotify: Tweak {
         if EeveeSpotify.hookTarget == .v91 {
 
             if UserDefaults.patchType.isPatching || UserDefaults.patchType == .notSet {
-                if EeveeSpotify.usesCoreResponseTransport {
+                if coreTransport {
                     // The legacy bootstrap hook lives on SPTDataLoaderService,
                     // which no longer carries this build's traffic. The response
                     // transport patches bootstrap/customize itself, so activate
