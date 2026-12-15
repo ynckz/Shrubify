@@ -24,8 +24,10 @@ func emptyLyricsData() -> Data? { nil }
 enum SpotifyResponsePatcher {
     struct Result { let data: Data }
     static let cachedCustomizeData: Data? = Data([9])
+    static var handleCustomize = true
     static func shouldBlock(_: URL) -> Bool { false }
     static func blockedResponseData(for _: URL) -> Data { Data() }
+    static func shouldHandleCustomize(_ url: URL) -> Bool { handleCustomize && url.isCustomize }
     static func shouldModify(_ url: URL) -> Bool { url.isLyrics || url.isCustomize }
     static func patch(url _: URL, buffer _: Data) throws -> Result? { throw URLError(.cannotParseResponse) }
 }
@@ -48,6 +50,10 @@ complete(plain); precondition(events == ["finish"])
 let replay = task("/v1/customize")
 precondition(status(304, for: replay) == 200)
 complete(replay); precondition(events == ["body:[9]", "finish"])
+SpotifyResponsePatcher.handleCustomize = false
+let patchingDisabled = task("/v1/customize")
+precondition(status(304, for: patchingDisabled) == 304, "Disabled patching must not replay cached Premium data")
+SpotifyResponsePatcher.handleCustomize = true
 let patch = task("/v1/customize")
 precondition(!SpotifySessionTransport.forwards(Data([1]), for: patch))
 precondition(!SpotifySessionTransport.forwards(Data([2]), for: patch))

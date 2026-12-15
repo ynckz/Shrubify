@@ -219,10 +219,18 @@ struct EeveeSpotify: Tweak {
 
     init() {
         eeveeBreadcrumb("Tweak init() entered")
-        if UserDefaults.standard.integer(forKey: "ShrubifyConfigurationSchema") < 4 {
+        if UserDefaults.standard.integer(forKey: "ShrubifyConfigurationSchema") < 5 {
+            // The first beta/4.2.5 patched build persisted customize data gated
+            // by the bearer token, which rejected the cache whenever Spotify
+            // rotated the access token. Drop that state together with the
+            // remote-config cache so the next customize request is a fresh 200
+            // patched by the token-independent cache path.
             UserDefaults.cachedCustomizeData = nil
+            UserDefaults.cachedCustomizeEnvironment = nil
             UserDefaults.overwriteConfiguration = false
-            UserDefaults.standard.set(4, forKey: "ShrubifyConfigurationSchema")
+            UserDefaults.standard.removeObject(forKey: "eeveeCachedCustomizeToken")
+            OfflineHelper.resetData()
+            UserDefaults.standard.set(5, forKey: "ShrubifyConfigurationSchema")
         }
         ShrubifyEvolvedMigration.apply()
         // A stale flag cancels the next bootstrap and hangs the splash screen.

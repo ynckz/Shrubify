@@ -57,7 +57,8 @@ enum SpotifySessionTransport {
         guard let url = task.currentRequest?.url else {
             return response
         }
-        if url.isCustomize, response.statusCode == 304,
+        if response.statusCode == 304,
+           SpotifyResponsePatcher.shouldHandleCustomize(url),
            let cached = SpotifyResponsePatcher.cachedCustomizeData,
            let ok = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "2.0", headerFields: [:]) {
             URLSessionHelper.shared.setReplay(cached, for: task)

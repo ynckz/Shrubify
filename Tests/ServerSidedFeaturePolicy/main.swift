@@ -18,10 +18,10 @@ for name in [
 }
 
 require(
-    !ServerSidedFeaturePolicy.shouldOverwriteResolvedConfiguration(
+    ServerSidedFeaturePolicy.shouldOverwriteResolvedConfiguration(
         requested: true
     ),
-    "live account configuration must survive old overwrite preferences"
+    "opted-in overwrite must restore the bundled Premium configuration"
 )
 require(
     !ServerSidedFeaturePolicy.shouldOverwriteResolvedConfiguration(

@@ -108,6 +108,22 @@
 - Align the app, source feed, README, release notes and packaging on 4.1.0. In-app version labels derive from `control`.
 - Require iOS 17.4 or later; system glass effects require iOS 26 or later. Device testing remains unverified.
 
+# Local patch on beta/4.2.5 — restore Premium patching
+
+- Restore the opt-in "Overwrite configuration" switch. The bundled Premium
+  snapshot is applied only when the user asks for it, so the 4.x live-config
+  crash fix remains the default.
+- Persist the patched `customize` response again, bound to the Spotify build
+  and cache-schema version instead of the bearer token. Spotify rotates access
+  tokens between launches, so token binding discarded the cache and let warm
+  relaunches fall back to Free. Upgrading clears old cache state and the
+  remote-config cache to force one fresh patched response.
+- Stop replaying cached Premium data when premium patching is disabled, and
+  drop the cache when patching/overwrite settings change.
+- With overwrite enabled, resume the 3.0.6 synthetic account-validation reply
+  so the backend cannot downgrade the spoofed entitlement.
+- Update release and policy regressions for the restored opt-in behaviour.
+
 # 4.0.0
 
 - Replace blocking lyric interception with an asynchronous, deduplicated loader. Bound the provider chain, cancel superseded network tasks and prevent old provider/fallback results from restoring invalidated lyrics.

@@ -14,6 +14,7 @@ extension UserDefaults {
     private static let hasShownCommonIssuesTipKey = "hasShownCommonIssuesTip"
     private static let hasPatchedBootstrapKey = "eeveeHasPatchedBootstrap"
     private static let cachedCustomizeDataKey = "eeveeCachedCustomizeData"
+    private static let cachedCustomizeEnvironmentKey = "eeveeCachedCustomizeEnvironment"
     private static let iconNamePrettifyKey = "iconNamePrettify"
     private static let cleanShareLinksKey = "cleanShareLinks"
 
@@ -94,6 +95,20 @@ extension UserDefaults {
                 container.set(newValue, forKey: cachedCustomizeDataKey)
             } else {
                 container.removeObject(forKey: cachedCustomizeDataKey)
+            }
+        }
+    }
+
+    /// Spotify build + cache-schema identifier that produced `cachedCustomizeData`.
+    /// Stored alongside the body so a warm relaunch can reject a configuration
+    /// written for a different Spotify build or an older patch layout.
+    static var cachedCustomizeEnvironment: String? {
+        get { container.string(forKey: cachedCustomizeEnvironmentKey) }
+        set {
+            if let newValue {
+                container.set(newValue, forKey: cachedCustomizeEnvironmentKey)
+            } else {
+                container.removeObject(forKey: cachedCustomizeEnvironmentKey)
             }
         }
     }

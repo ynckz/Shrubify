@@ -3,6 +3,7 @@ import UIKit
 
 struct EeveePatchingSettingsView: View {
     @State var patchType = UserDefaults.patchType
+    @State var overwriteConfiguration = UserDefaults.overwriteConfiguration
     @State var trueShuffleEnabled = UserDefaults.trueShuffleEnabled
 
     var body: some View {
@@ -22,16 +23,29 @@ struct EeveePatchingSettingsView: View {
             
             .onChange(of: patchType) { newPatchType in
                 UserDefaults.patchType = newPatchType
+                SpotifyResponsePatcher.invalidateCache()
                 OfflineHelper.resetData()
             }
-            
+
+            .onChange(of: overwriteConfiguration) { overwrite in
+                UserDefaults.overwriteConfiguration = overwrite
+                SpotifyResponsePatcher.invalidateCache()
+                OfflineHelper.resetData()
+            }
+
             .onChange(of: trueShuffleEnabled) { isEnabled in
                 UserDefaults.trueShuffleEnabled = isEnabled
             }
 
             if patchType == .requests {
-                Section(footer: Text("Live Spotify configuration is preserved to keep account-specific pages and navigation consistent.")) {
-                    Label("Live configuration", systemImage: "checkmark.shield")
+                Section(
+                    footer: Text("overwrite_configuration_description".localized
+                        + "restart_is_required_description".localized)
+                ) {
+                    Toggle(
+                        "overwrite_configuration".localized,
+                        isOn: $overwriteConfiguration
+                    )
                 }
 
                 Section(

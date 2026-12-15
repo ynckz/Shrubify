@@ -31,7 +31,11 @@ struct ServerSidedFeaturePolicy {
     )
 
     static func shouldOverwriteResolvedConfiguration(requested: Bool) -> Bool {
-        // Bundled cohorts do not describe the current account's registered pages.
-        false
+        // Restored from 3.0.6: the full bundled Premium snapshot is what carries
+        // ads=0 / on-demand / unrestricted and the other server-side flags.
+        // 4.x kept only the live account config, which silently dropped them.
+        // Still strictly opt-in via the Patching settings toggle; leaving it off
+        // preserves the account-specific page registry (the 9.1.94 crash fix).
+        requested
     }
 }

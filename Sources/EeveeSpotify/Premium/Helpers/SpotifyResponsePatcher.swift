@@ -6,22 +6,55 @@ enum SpotifyResponsePatcher {
 
     private static let lock = NSLock()
     private static var customize: Data?
-    private static var customizeToken: String?
+    private static var customizeEnvironment: String?
 
-    // Reuse only within this process and bearer-token context. Old persisted
-    // configuration can describe another account, Spotify build or tab registry.
+    // Keep this in sync with the ShrubifyConfigurationSchema migration in
+    // Tweak.x.swift. Bumping it discards cached bodies from older patch logic.
+    private static let cacheEnvironmentVersion = 5
+
+    /// Patched customize must survive a warm relaunch: Spotify revalidates it
+    /// with ETag and answers 304 with no body, so without the persisted copy its
+    /// unpatched disk cache (ads + free-tier flags) wins.
+    ///
+    /// Do not bind this to the bearer token. Spotify rotates access tokens
+    /// between launches, so every rotation invalidated the cached body and made
+    /// the 304 replay fall back to the unpatched Free-tier configuration. Bind
+    /// it to the Spotify build and cache schema instead; sign-in/account changes
+    /// force a fresh customize response that replaces the persisted copy.
+    private static var currentEnvironment: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(cacheEnvironmentVersion)|\(version)|\(build)"
+    }
+
     static var cachedCustomizeData: Data? {
         get {
-            let token = spotifyAccessToken
+            let environment = currentEnvironment
             lock.lock(); defer { lock.unlock() }
-            return token != nil && token == customizeToken ? customize : nil
+            if let customize, customizeEnvironment == environment {
+                return customize
+            }
+            guard let persisted = UserDefaults.cachedCustomizeData,
+                  UserDefaults.cachedCustomizeEnvironment == environment else {
+                return nil
+            }
+            customize = persisted
+            customizeEnvironment = environment
+            return persisted
         }
         set {
-            let token = spotifyAccessToken
+            let environment = currentEnvironment
             lock.lock(); defer { lock.unlock() }
             customize = newValue
-            customizeToken = token
+            customizeEnvironment = newValue == nil ? nil : environment
+            UserDefaults.cachedCustomizeData = newValue
+            UserDefaults.cachedCustomizeEnvironment = newValue == nil ? nil : environment
         }
+    }
+
+    static func invalidateCache() {
+        cachedCustomizeData = nil
     }
 
     static func shouldBlock(_ url: URL) -> Bool {
@@ -37,8 +70,14 @@ enum SpotifyResponsePatcher {
         // Required signup, access-point lookup and configuration requests must
         // keep working regardless of how long the user has had the app open.
         if elapsed > 30 {
+            // Opt-in 3.0.6 parity: when the bundled Premium configuration is
+            // enabled, keep answering account validation with the synthetic OK
+            // so the backend cannot downgrade the spoofed entitlement. Left
+            // alone by default to preserve 4.x reconnect behaviour.
+            let fullPremium = UserDefaults.overwriteConfiguration
             return url.isOndemandSelector || url.isTrialsFacade || url.isPremiumMarketing
                 || url.isPendragonFetchMessageList
+                || (fullPremium && url.isAccountValidate)
         }
         return false
     }
