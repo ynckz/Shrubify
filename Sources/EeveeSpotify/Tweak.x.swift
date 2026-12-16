@@ -296,6 +296,11 @@ struct EeveeSpotify: Tweak {
         // Local-only premium force; independent of patching, so premium UI survives everything else being off.
         activateEeveePremiumForce()
 
+        // Must run before Spotify issues its first attributes request, which it
+        // does within a second of launch. On 9.2 that request is conditional and
+        // answers 304 without a body, so strip its validators up front.
+        activateNebulaAttributes()
+
         if LyricsActivationPolicy.shouldCapturePlayer(replacingLyrics: UserDefaults.shouldReplaceLyrics,
             stabilityMode: stabilityMode) {
             PlaybackCaptureGroup().activate()

@@ -129,6 +129,15 @@
   up front instead of waiting for a bootstrap response the old delegate never
   delivers, and one task is owned by exactly one transport hook so a body can
   never be buffered or delivered twice.
+- Patch the endpoint 9.2 actually uses for product state:
+  `nebula/v1/configuration/attributes`. The old bootstrap/customize bodies are
+  gone on 9.2, and the attributes request is conditional, so every launch after
+  the first answered 304 with no body and the core reloaded Free state from its
+  cache. The request hook drops the cache validators so a real
+  `AccountAttributesResponse` arrives, and the response is rewritten to Premium
+  before the core ingests it. The 9.2 remote configuration
+  (`remote-config-resolver/v3/configuration`) gets the same body fix and its
+  ad/upsell assignments are neutralised.
 - Update release and policy regressions for the restored opt-in behaviour.
 
 # 4.0.0

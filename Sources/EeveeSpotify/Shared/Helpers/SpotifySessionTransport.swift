@@ -31,7 +31,8 @@ enum SpotifySessionTransport {
     /// delegate class actually carries bootstrap/customize on this build.
     static func logRoute(_ label: String, task: URLSessionDataTask) {
         guard let url = task.currentRequest?.url,
-              url.isBootstrap || url.isCustomize else { return }
+              url.isBootstrap || url.isCustomize
+                || url.isNebulaAttributes || url.isRemoteConfiguration else { return }
         writeDebugLog("[TRANSPORT] \(label) → \(url.path)")
     }
 
@@ -66,6 +67,9 @@ enum SpotifySessionTransport {
             return
         }
         guard let buffer else {
+            if url.isNebulaAttributes || url.isRemoteConfiguration {
+                writeDebugLog("[Nebula] No body for \(url.path) (status 304 or empty)")
+            }
             finish(nil)
             return
         }
@@ -93,6 +97,9 @@ enum SpotifySessionTransport {
         captureAccessToken(from: task.currentRequest)
         guard let url = task.currentRequest?.url else {
             return response
+        }
+        if url.isNebulaAttributes || url.isRemoteConfiguration {
+            writeDebugLog("[Nebula] \(url.path) -> \(response.statusCode)")
         }
         if response.statusCode == 304,
            SpotifyResponsePatcher.shouldHandleCustomize(url),

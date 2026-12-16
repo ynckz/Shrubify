@@ -110,6 +110,7 @@ enum SpotifyResponsePatcher {
             || bootstrapProbe
             || (premiumEnabled && (
                 url.isBootstrap || url.isCustomize ||
+                url.isNebulaAttributes || url.isRemoteConfiguration ||
                 url.isPremiumPlanRow || url.isPremiumBadge || url.isPlanOverview ||
                 isDAC
             ))
@@ -152,6 +153,8 @@ enum SpotifyResponsePatcher {
         case planOverview = "PlanOverview"
         case dacEmpty    = "dac"
         case casitaStrip = "casitaStrip"
+        case nebulaAttributes = "nebulaAttributes"
+        case remoteConfiguration = "remoteConfiguration"
     }
 
     struct PatchResult {
@@ -160,6 +163,19 @@ enum SpotifyResponsePatcher {
     }
 
     static func patch(url: URL, buffer: Data) throws -> PatchResult? {
+        // 9.2 feeds product state through account attributes instead of the
+        // bootstrap/customize bodies. The request hook in NebulaAttributes
+        // drops the cache validators so a real 200 body arrives here.
+        if url.isNebulaAttributes {
+            guard let rewritten = rewriteAccountAttributesData(buffer) else { return nil }
+            return PatchResult(data: rewritten, tag: .nebulaAttributes)
+        }
+        // 9.2's remote configuration, which the bootstrap/customize rewrites no
+        // longer reach; it carries the ad/upsell/crossfade assignments.
+        if url.isRemoteConfiguration {
+            guard let rewritten = rewriteRemoteConfigurationData(buffer) else { return nil }
+            return PatchResult(data: rewritten, tag: .remoteConfiguration)
+        }
         if url.isPremiumPlanRow {
             return PatchResult(
                 data: try getPremiumPlanRowData(

@@ -1,0 +1,75 @@
+import Foundation
+
+// Spotify 9.2 delivers the account attributes the core enforces over
+// `nebula/v1/configuration/attributes` (product state), with feature flags on
+// `remote-config-resolver/v3/configuration`. Both requests are conditional:
+// after the first launch the server answers 304 with no body and the core
+// reloads the Free attributes from its own cache. Dropping the cache
+// validators on those two requests makes the server answer 200 with a real
+// body, which SpotifyResponsePatcher rewrites before the core ingests it.
+//
+// Installed directly on NSURLSession, ahead of the Orion hook groups, because
+// Spotify issues its first attributes request about a second into launch.
+enum NebulaAttributes {
+    /// Only 9.2 and later deliver product state this way; older builds keep
+    /// the bootstrap/customize path.
+    static var isEnabled: Bool {
+        EeveeSpotify.usesCoreResponseTransport && UserDefaults.patchType != .disabled
+    }
+
+    private static func unconditional(_ request: URLRequest) -> URLRequest {
+        var copy = request
+        copy.setValue(nil, forHTTPHeaderField: "If-None-Match")
+        copy.setValue(nil, forHTTPHeaderField: "If-Modified-Since")
+        copy.cachePolicy = .reloadIgnoringLocalCacheData
+        writeDebugLog("[Nebula] Stripped cache validators from \(request.url?.path ?? "?")")
+        return copy
+    }
+
+    // Every data task in the process passes through here, so check the URL on
+    // the NSURLRequest and only bridge to URLRequest for the two we rewrite.
+    private static func rewriteIfNebula(_ request: AnyObject?) -> AnyObject? {
+        guard let nsRequest = request as? NSURLRequest,
+              let url = nsRequest.url,
+              url.isNebulaAttributes || url.isRemoteConfiguration else {
+            return request
+        }
+        return unconditional(nsRequest as URLRequest) as NSURLRequest
+    }
+
+    static func installRequestHook() {
+        guard let cls: AnyClass = NSClassFromString("NSURLSession") else {
+            writeDebugLog("[Nebula] Skipped: NSURLSession not found")
+            return
+        }
+
+        let requestSelector = NSSelectorFromString("dataTaskWithRequest:")
+        if let method = class_getInstanceMethod(cls, requestSelector) {
+            typealias Fn = @convention(c) (AnyObject, Selector, AnyObject?) -> AnyObject?
+            let original = method_getImplementation(method)
+            let block: @convention(block) (AnyObject, AnyObject?) -> AnyObject? = { this, request in
+                unsafeBitCast(original, to: Fn.self)(this, requestSelector, rewriteIfNebula(request))
+            }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        }
+
+        let completionSelector = NSSelectorFromString("dataTaskWithRequest:completionHandler:")
+        if let method = class_getInstanceMethod(cls, completionSelector) {
+            typealias Fn = @convention(c) (AnyObject, Selector, AnyObject?, AnyObject?) -> AnyObject?
+            let original = method_getImplementation(method)
+            let block: @convention(block) (AnyObject, AnyObject?, AnyObject?) -> AnyObject? = { this, request, handler in
+                unsafeBitCast(original, to: Fn.self)(this, completionSelector, rewriteIfNebula(request), handler)
+            }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        }
+    }
+}
+
+func activateNebulaAttributes() {
+    guard NebulaAttributes.isEnabled else {
+        writeDebugLog("[Nebula] Not installed (patching disabled or Spotify < 9.2)")
+        return
+    }
+    NebulaAttributes.installRequestHook()
+    writeDebugLog("[Nebula] Request hook installed")
+}

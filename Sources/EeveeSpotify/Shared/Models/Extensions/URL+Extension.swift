@@ -33,6 +33,18 @@ extension URL {
         self.path.contains("v1/bootstrap")
     }
 
+    // Spotify 9.2 feeds product state (the Premium entitlement) through the
+    // account attributes endpoint instead of the bootstrap/customize bodies.
+    var isNebulaAttributes: Bool {
+        self.path.contains("nebula/v1/configuration/attributes")
+    }
+
+    // Spotify 9.2's signed-in remote configuration (feature flags). The
+    // request hook keeps it from answering 304 with no body.
+    var isRemoteConfiguration: Bool {
+        self.path.contains("remote-config-resolver/v3/configuration")
+    }
+
     // Blocked endpoint matchers (session protection)
 
     var isDeleteToken: Bool {

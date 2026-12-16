@@ -35,6 +35,78 @@ func modifyRemoteConfiguration(_ configuration: inout UcsResponse) {
     modifyAssignedValues(&configuration.assignedValues)
 }
 
+/// Rewrites 9.2's remote configuration
+/// (`remote-config-resolver/v3/configuration`), a serialized `ResolveResponse`.
+/// 9.2 no longer sends the bootstrap/customize bodies that used to carry these
+/// feature assignments, so none of the ad/upsell/crossfade replacements reached
+/// it. Returns nil when the bytes are not that proto, so the caller leaves the
+/// response untouched.
+func rewriteRemoteConfigurationData(_ data: Data) -> Data? {
+    if var response = try? ResolveResponse(serializedBytes: data),
+       !response.configuration.assignedValues.isEmpty {
+        let before = response.configuration.assignedValues.count
+        modifyAssignedValues(&response.configuration.assignedValues)
+        writeDebugLog(
+            "[RemoteConfig] Rewrote ResolveResponse; values \(before) -> "
+            + "\(response.configuration.assignedValues.count)"
+        )
+        return try? response.serializedData()
+    }
+    // Some builds wrap the same assignments in a UcsResponse resolve result.
+    if var wrapped = try? UcsResponse(serializedBytes: data),
+       !wrapped.assignedValues.isEmpty {
+        let before = wrapped.assignedValues.count
+        modifyAssignedValues(&wrapped.assignedValues)
+        writeDebugLog(
+            "[RemoteConfig] Rewrote UcsResponse; values \(before) -> "
+            + "\(wrapped.assignedValues.count)"
+        )
+        return try? wrapped.serializedData()
+    }
+    return nil
+}
+
+/// Rewrites a serialized `AccountAttributesResponse`, the body of 9.2's
+/// `nebula/v1/configuration/attributes`. That endpoint is what feeds product
+/// state into the core on 9.2, so this is where the Premium entitlement lands.
+/// Returns nil when the bytes are not that proto, so the caller leaves the
+/// response untouched.
+func rewriteAccountAttributesData(_ data: Data) -> Data? {
+    if var response = try? AccountAttributesResponse(serializedBytes: data),
+       !response.accountAttributes.isEmpty {
+        let before = accountAttributesSummary(response.accountAttributes)
+        modifyAttributes(&response.accountAttributes)
+        writeDebugLog(
+            "[Attributes] Rewrote \(response.accountAttributes.count) account attributes; "
+            + "before[\(before)] after[\(accountAttributesSummary(response.accountAttributes))]"
+        )
+        return try? response.serializedData()
+    }
+    // Some builds wrap the same map in a UcsResponse attributes result.
+    if var wrapped = try? UcsResponse(serializedBytes: data),
+       !wrapped.attributes.accountAttributes.isEmpty {
+        let before = accountAttributesSummary(wrapped.attributes.accountAttributes)
+        modifyAttributes(&wrapped.attributes.accountAttributes)
+        writeDebugLog(
+            "[Attributes] Rewrote \(wrapped.attributes.accountAttributes.count) account attributes "
+            + "(UcsResponse); before[\(before)] "
+            + "after[\(accountAttributesSummary(wrapped.attributes.accountAttributes))]"
+        )
+        return try? wrapped.serializedData()
+    }
+    writeDebugLog("[Attributes] Decode failed or empty (\(data.count) bytes)")
+    return nil
+}
+
+private func accountAttributesSummary(_ attributes: [String: AccountAttribute]) -> String {
+    func describe(_ key: String) -> String {
+        attributes[key].map { "\($0.value.map { "\($0)" } ?? "nil")" } ?? "absent"
+    }
+    return "type=\(describe("type")) on-demand=\(describe("on-demand")) "
+        + "player-license=\(describe("player-license")) "
+        + "financial-product=\(describe("financial-product"))"
+}
+
 private let propertyReplacements = [
     // Append when the account's config omits them, so they work without overwrite-configuration.
     EeveePropertyReplacement(name: "crossfade_enabled", scope: "ios-feature-settings", modification: .forceBool(true)),
