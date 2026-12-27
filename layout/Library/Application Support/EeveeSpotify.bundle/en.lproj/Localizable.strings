@@ -873,3 +873,16 @@
 "listening_stats_seconds_format" = "%d s";
 "listening_stats_plays_format" = "%d plays";
 "listening_stats_combo_format" = "%@ · %@";
+"features_mixing" = "Playlist mixing (DJ mix)";
+"features_mixing_zephyr" = "Zephyr mixing engine";
+"features_mixing_enabled" = "Playlist mixing";
+"features_mixing_gate" = "Mixing feature gate";
+"features_mixing_header_button" = "Mix button on playlist";
+"features_mixing_create_playlist" = "Create mixed playlist";
+"features_mixing_np_button" = "Mix button in Now Playing";
+"features_mixing_auto_mix" = "Auto Mix";
+"features_mixing_context_menu" = "Auto Mix in context menu";
+"features_mixing_reorder" = "Reorder tracks for mixing";
+"features_mixing_bypass" = "Bypass mixability check";
+"features_mixing_magpie" = "Mixing (Magpie)";
+"features_mixing_track_menu" = "Track context menu";

@@ -138,6 +138,11 @@
   before the core ingests it. The 9.2 remote configuration
   (`remote-config-resolver/v3/configuration`) gets the same body fix and its
   ad/upsell assignments are neutralised.
+- Expose Spotify 9.2's manual Playlist Mixing ("Zephyr" / DJ-style mixes): a
+  new Mixing section in Shrubify flags forces the playlist Mix button, "create
+  mixed playlist", transition editor, reorder/reorder-on-Auto-Mix, transition
+  presets, undo/redo and related remote-config flags that ship disabled. The
+  `mixing-tools` attribute is asserted through the patched account attributes.
 - Update release and policy regressions for the restored opt-in behaviour.
 
 # 4.0.0

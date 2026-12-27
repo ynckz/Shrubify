@@ -104,7 +104,9 @@ private func accountAttributesSummary(_ attributes: [String: AccountAttribute]) 
     }
     return "type=\(describe("type")) on-demand=\(describe("on-demand")) "
         + "player-license=\(describe("player-license")) "
-        + "financial-product=\(describe("financial-product"))"
+        + "financial-product=\(describe("financial-product")) "
+        + "mixing-tools=\(describe("mixing-tools")) ads=\(describe("ads")) "
+        + "catalogue=\(describe("catalogue")) name=\(describe("name"))"
 }
 
 private let propertyReplacements = [
@@ -461,7 +463,60 @@ private let propertyReplacements = [
     EeveePropertyReplacement(name: "is_lyrics_share_enabled", modification: .forceBool(true)),
     EeveePropertyReplacement(name: "lyrics_shareable", modification: .forceBool(true)),
     EeveePropertyReplacement(name: "enable_share_link_preview_uploads", modification: .forceBool(true)),
-    EeveePropertyReplacement(name: "enable_sharing_v2", modification: .forceBool(true))
+    EeveePropertyReplacement(name: "enable_sharing_v2", modification: .forceBool(true)),
+
+    // Spotify 9.2 Playlist Mixing ("Zephyr" / manual DJ-style playlist mixes).
+    // The client-side mixing engine, transition editor, BPM/Camelot matching and
+    // presets are already shipped in 9.2; these flags expose the Mix button,
+    // the "create mixed playlist" entry, reordering and the transition editor
+    // even when the server ships them off. The product-side permission rides on
+    // the `mixing-tools` account attribute, set in modifyAttributes() below.
+    EeveePropertyReplacement(name: "enabled", scope: "ios-zephyr", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "opt_in_speed_controls_enabled", scope: "ios-zephyr", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "playlist_speed_opt_out_context_menu_enabled", scope: "ios-zephyr", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "sync_lyrics_enabled", scope: "ios-zephyr", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "track_context_menu_enabled", scope: "ios-zephyr", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "validate_transitions_using_core_enabled", scope: "ios-zephyr", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "video_mode_messaging_enabled", scope: "ios-zephyr", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "connect_transfer_messaging_enabled", scope: "ios-zephyr", modification: .forceBool(true)),
+
+    EeveePropertyReplacement(name: "is_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "feature_gate_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "header_mix_button_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "auto_mix_enabled_for_dj", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "dj_auto_mix_context_menu_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "automix_track_order_context_menu_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "playlist_reordering_for_mix_entrypoint_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "playlist_reordering_after_closing_edit_transition_page_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "smart_reorder_on_auto_mix_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "debug_bypass_mixability_for_dj", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "mix_curation_filters_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "opt_in_new_effects_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "outgoing_track_swap_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "track_swap_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "track_solo_preview_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "undo_redo_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "bridge_tracks_selection_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "education_videos_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "add_songs_playing_reference_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "transition_preview_in_messaging_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "transition_add_to_in_messaging_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "copy_selected_speeds_and_transitions_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "hide_npb_on_shared_transition_preview_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+
+    EeveePropertyReplacement(name: "share_button_in_transition_edit_sheet_enabled", scope: "ios-playlist-curation-mats-impl", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "create_new_mixed_playlist_enabled", scope: "ios-playlistmixing-createmenuitemimpl", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "needs_more_tracks_snackbar_enabled", scope: "ios-playlistmixing-messaging", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "mixing_play_button", scope: "ios-feature-nowplaying-elements", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "mixing_transition_view_enabled", scope: "ios-feature-nowplaying", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "mixing_transition_enabled", scope: "ios-feature-canvas", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "mixing_transition_enabled", scope: "ios-nowplaying-contentlayers-impl", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "mixing_enabled", scope: "ios-feature-magpie", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "is_mixing_metadata_enabled", scope: "ios-feature-queue", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "transition_curation_state_module_enabled", scope: "ios-feature-addtoplaylist", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "transition_save_to_non_mixed_playlists_enabled", scope: "ios-feature-addtoplaylist", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "transition_curation_enabled", scope: "ios-curation-platform-impl", modification: .forceBool(true)),
+    EeveePropertyReplacement(name: "entrypoint_card_custom_transition_enabled", scope: "ios-watchfeed-componentimpl", modification: .forceBool(true))
 ]
 
 private func modifyAssignedValues(_ values: inout [AssignedValue]) {
