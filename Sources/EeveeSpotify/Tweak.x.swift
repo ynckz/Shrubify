@@ -327,6 +327,10 @@ struct EeveeSpotify: Tweak {
                 activateRemoteFlags()
             }
         }
+        // 9.2 playlist mixing (b75): force the per-playlist mixing capability
+        // getters to YES so the Mix button's tap predicate passes. Unconditional
+        // and cheap; a safe no-op on builds without these selectors.
+        MixingCapabilityHook.install()
         activateRatingPromptBlock()
 
         if !stabilityMode { activateEeveeCrossfadeForce() }
