@@ -47,6 +47,7 @@ final class RemoteFlags {
     private var reads = 0
     private var flushScheduled = false
     private var cataloguing = true
+    private var traced: Set<String> = []
 
     private lazy var catalogURL: URL = {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -112,9 +113,13 @@ final class RemoteFlags {
         since start: UInt64
     ) -> Any? {
         let value = effective[key]
+        var trace = false
         lock.lock()
         reads += 1
         if value != nil { applied += 1 }
+        if key.contains("playlistcuration-mats") || key.contains("mixing") || key.contains("zephyr") {
+            if traced.insert(key).inserted { trace = true }
+        }
         if cataloguing, seen[key] == nil {
             seen[key] = FlagInfo(key: key, kind: kind, value: "\(orig)", lower: lower, upper: upper, options: options())
             scheduleFlush()
@@ -123,6 +128,9 @@ final class RemoteFlags {
         }
         hookTicks &+= mach_absolute_time() &- start
         lock.unlock()
+        if trace {
+            eeveeLog("[Shrubify][Flags][Mix] %@ orig=%@ -> %@", key, "\(orig)", value.map { "\($0)" } ?? "orig")
+        }
         return value
     }
 

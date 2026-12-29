@@ -481,7 +481,12 @@ private let propertyReplacements = [
     EeveePropertyReplacement(name: "connect_transfer_messaging_enabled", scope: "ios-zephyr", modification: .forceBool(true)),
 
     EeveePropertyReplacement(name: "is_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
-    EeveePropertyReplacement(name: "feature_gate_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
+    // Keep the server-side feature gate OFF. When it is 1, Spotify 9.2 selects
+    // MixingFeatureGatedPermissionsHandler, which subscribes to the server's
+    // feature-access subject and never grants .edit to a non-gated account.
+    // With it off, MixingPermissionsHandlerImpl derives .edit from the patched
+    // premium product state / mixing-tools=EDIT instead.
+    EeveePropertyReplacement(name: "feature_gate_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(false)),
     EeveePropertyReplacement(name: "header_mix_button_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
     EeveePropertyReplacement(name: "auto_mix_enabled_for_dj", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),
     EeveePropertyReplacement(name: "dj_auto_mix_context_menu_enabled", scope: "ios-playlistcuration-mats", modification: .forceBool(true)),

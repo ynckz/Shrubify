@@ -317,7 +317,15 @@ struct EeveeSpotify: Tweak {
         DispatchQueue.main.async { ShrubifyReplayStore.shared.start() }
         if !stabilityMode {
             activateEvolvedInterface()
-            if EvolvedInterfaceAvailability.supportsCustomInterface { activateRemoteFlags() }
+            if EvolvedInterfaceAvailability.supportsCustomInterface {
+                // 9.2 playlist mixing: keep the server feature-gate handler off
+                // even if an older Shrubify build stored a true override for it.
+                RemoteFlags.shared.force(
+                    ["ios-playlistcuration-mats.feature_gate_enabled": false],
+                    by: "MixingGate"
+                )
+                activateRemoteFlags()
+            }
         }
         activateRatingPromptBlock()
 
