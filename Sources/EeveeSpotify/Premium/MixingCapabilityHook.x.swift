@@ -56,7 +56,11 @@ enum MixingCapabilityHook {
                 let retPtr = method_copyReturnType(m)
                 let retType = String(cString: retPtr)
                 free(retPtr)
-                guard retType.first == "c" || retType.first == "B" else { continue }
+                // Accept ObjC char/bool ("c"/"B") and Swift scalar encodings
+                // ("Sb" = Swift Bool, etc.) so Swift-native capability getters
+                // are not skipped. A Bool-returning block is ABI-compatible
+                // with all of these.
+                guard retType.hasPrefix("c") || retType.hasPrefix("B") || retType.hasPrefix("S") else { continue }
 
                 let block: @convention(block) (AnyObject) -> Bool = { _ in true }
                 method_setImplementation(m, imp_implementationWithBlock(block as Any))
