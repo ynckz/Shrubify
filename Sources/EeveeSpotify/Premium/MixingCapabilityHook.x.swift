@@ -127,7 +127,7 @@ enum MixingCapabilityHook {
             guard let text = textSegment(of: headerRaw) else { continue }
             let namePtr = _dyld_get_image_name(index)
             let name = namePtr != nil ? String(cString: namePtr!) : "?"
-            guard text.size > text.address - base + mixTapPredicateOffset + 4 else { continue }
+            guard UInt(text.size) > (text.address - base) + UInt(mixTapPredicateOffset) + 4 else { continue }
             let wordAddr = base + UInt(mixTapPredicateOffset)
             guard let wordPtr = UnsafeRawPointer(bitPattern: wordAddr) else { continue }
             let word = wordPtr.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
