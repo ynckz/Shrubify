@@ -108,36 +108,61 @@ enum MixingCapabilityHook {
     // `stp x20, x19, [sp, #-0x20]!` — first instruction of the predicate.
     private static let mixTapPredicateFirstWord: UInt32 = 0xA9BE4FF4
 
-    private static func patchMixTapPredicate() {
-        typealias MemMemFn = @convention(c) (UnsafeRawPointer?, Int, UnsafeRawPointer?, Int) -> UnsafeRawPointer?
-        guard let memmemSym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "memmem") else {
-            eeveeLog("[Shrubify][MixCap] memmem unavailable; tap predicate not patched")
-            return
-        }
-        let memmem = unsafeBitCast(memmemSym, to: MemMemFn.self)
+    // Offset of the predicate from its image base (0x105ec1088 - 0x100000000).
+    private static let mixTapPredicateOffset: Int = 0x5EC1088
 
+    private static func patchMixTapPredicate() {
         let imageCount = _dyld_image_count()
-        let sig = mixTapPredicateSignature
-        eeveeLog("[Shrubify][MixCap] scanning \(imageCount) loaded image(s) for tap predicate")
+        var largeImages: [(index: UInt32, name: String, base: UInt, textSize: Int, word: UInt32)] = []
+
+        // Walk every loaded image and read a single word at the predicate's
+        // offset. In LiveContainer the Spotify guest executable is not image 0
+        // (image 0 is the LiveContainer host), so match against all images —
+        // but only touch one word per image rather than scanning megabytes of
+        // text (which can get the process killed during launch).
         for index in 0..<imageCount {
             guard let header = _dyld_get_image_header(index) else { continue }
             let headerRaw = UnsafeRawPointer(header)
+            let base = UInt(bitPattern: headerRaw)
             guard let text = textSegment(of: headerRaw) else { continue }
-            guard text.size >= sig.count else { continue }
-            guard let textPtr = UnsafeRawPointer(bitPattern: text.address) else { continue }
-            let found: UnsafeRawPointer? = sig.withUnsafeBytes { sigBuf in
-                memmem(textPtr, text.size, sigBuf.baseAddress, sigBuf.count)
-            }
-            guard let match = found else { continue }
-            let matchAddr = UInt(bitPattern: match)
-            let imageBase = UInt(bitPattern: headerRaw)
             let namePtr = _dyld_get_image_name(index)
-            let imageName = namePtr != nil ? String(cString: namePtr!) : "?"
-            eeveeLog("[Shrubify][MixCap] tap predicate found in image \(index) \(imageName) at \(String(matchAddr, radix: 16)) (base \(String(imageBase, radix: 16)), offset \(String(matchAddr - imageBase, radix: 16)))")
-            patchTapPredicateCode(at: match)
+            let name = namePtr != nil ? String(cString: namePtr!) : "?"
+            guard text.size > text.address - base + mixTapPredicateOffset + 4 else { continue }
+            let wordAddr = base + UInt(mixTapPredicateOffset)
+            guard let wordPtr = UnsafeRawPointer(bitPattern: wordAddr) else { continue }
+            let word = wordPtr.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
+            if word == mixTapPredicateFirstWord {
+                eeveeLog("[Shrubify][MixCap] tap predicate matched in image \(index) \(name) at \(String(wordAddr, radix: 16)) (base \(String(base, radix: 16)), text \(String(text.size, radix: 16)))")
+                patchTapPredicateCode(at: wordPtr)
+                return
+            }
+            if text.size >= 0x08000000 {
+                largeImages.append((index, name, base, text.size, word))
+            }
+        }
+
+        let summary = largeImages.map { item -> String in
+            "\(item.index):\(item.name) base=\(String(item.base, radix: 16)) text=\(String(item.textSize, radix: 16)) word=\(String(item.word, radix: 16))"
+        }.joined(separator: " | ")
+        eeveeLog("[Shrubify][MixCap] tap predicate not at standard offset in \(imageCount) image(s); large candidates: \(summary)")
+
+        // Fallback for an unexpected layout: signature-scan only the large
+        // images (the Spotify binary is the only multi-hundred-MB image).
+        typealias MemMemFn = @convention(c) (UnsafeRawPointer?, Int, UnsafeRawPointer?, Int) -> UnsafeRawPointer?
+        guard let memmemSym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "memmem") else { return }
+        let memmem = unsafeBitCast(memmemSym, to: MemMemFn.self)
+        let sig = mixTapPredicateSignature
+        for item in largeImages {
+            guard let textPtr = UnsafeRawPointer(bitPattern: item.base) else { continue }
+            let match: UnsafeRawPointer? = sig.withUnsafeBytes { buf in
+                memmem(textPtr, item.textSize, buf.baseAddress, buf.count)
+            }
+            guard let hit = match else { continue }
+            eeveeLog("[Shrubify][MixCap] tap predicate found by signature in image \(item.index) \(item.name) at \(String(UInt(bitPattern: hit), radix: 16))")
+            patchTapPredicateCode(at: hit)
             return
         }
-        eeveeLog("[Shrubify][MixCap] tap predicate signature not found in \(imageCount) loaded image(s); not patched")
+        eeveeLog("[Shrubify][MixCap] tap predicate signature not found; not patched")
     }
 
     // __TEXT (address, vmsize) of a 64-bit Mach-O image; nil for other images.
@@ -150,7 +175,14 @@ enum MixingCapabilityHook {
             let cmdId = cmd.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
             let cmdSize = Int(cmd.loadUnaligned(fromByteOffset: 4, as: UInt32.self))
             if cmdId == 0x19 { // LC_SEGMENT_64
-                let name = String(cString: cmd.advanced(by: 8).assumingMemoryBound(to: CChar.self))
+                let segPtr = cmd.advanced(by: 8).assumingMemoryBound(to: CChar.self)
+                var nameBytes: [UInt8] = []
+                for i in 0..<16 {
+                    let c = segPtr[i]
+                    if c == 0 { break }
+                    nameBytes.append(UInt8(bitPattern: c))
+                }
+                let name = String(decoding: nameBytes, as: UTF8.self)
                 if name == "__TEXT" {
                     let vmsize = cmd.loadUnaligned(fromByteOffset: 32, as: UInt64.self)
                     return (UInt(bitPattern: header), Int(vmsize))
