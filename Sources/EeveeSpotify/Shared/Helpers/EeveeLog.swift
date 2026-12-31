@@ -22,15 +22,6 @@ enum EeveeLog {
         queue.async { append("\(stamp.string(from: date)) \(line)\n") }
     }
 
-    // Blocking variant for diagnostics right before risky operations: a crash
-    // cannot lose lines that were already appended to the file.
-    static func writeSync(_ line: String) {
-        NSLog("%@", line)
-        guard UserDefaults.debugLoggingEnabled else { return }
-        let date = Date()
-        queue.sync { append("\(stamp.string(from: date)) \(line)\n") }
-    }
-
     static func clear() {
         queue.async {
             try? handle?.close()
