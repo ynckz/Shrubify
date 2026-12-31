@@ -34,7 +34,14 @@ enum MixingCapabilityHook {
         guard !installed else { return }
         installed = true
 
-        patchMixTapPredicate()
+        // Raw code patching is deferred until after launch: in LiveContainer the
+        // tweak is loaded very early by TweakLoader, and touching Mach-O images
+        // there can take the guest app down before it ever renders. Getter
+        // swizzling below is safe and runs immediately; the predicate patch runs
+        // once the app is up so its synchronous diagnostics are persisted first.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) {
+            MixingCapabilityHook.patchMixTapPredicate()
+        }
 
         let total = objc_getClassList(nil, 0)
         guard total > 0 else {
@@ -110,59 +117,63 @@ enum MixingCapabilityHook {
 
     // Offset of the predicate from its image base (0x105ec1088 - 0x100000000).
     private static let mixTapPredicateOffset: Int = 0x5EC1088
+    private static var tapPatchAttempted = false
+
+    private static func mixLog(_ line: String) {
+        EeveeLog.writeSync("[Shrubify][MixCap] " + line)
+    }
 
     private static func patchMixTapPredicate() {
-        let imageCount = _dyld_image_count()
-        var largeImages: [(index: UInt32, name: String, base: UInt, textSize: Int, word: UInt32)] = []
+        guard !tapPatchAttempted else { return }
+        tapPatchAttempted = true
 
-        // Walk every loaded image and read a single word at the predicate's
-        // offset. In LiveContainer the Spotify guest executable is not image 0
-        // (image 0 is the LiveContainer host), so match against all images —
-        // but only touch one word per image rather than scanning megabytes of
-        // text (which can get the process killed during launch).
+        let imageCount = _dyld_image_count()
+        mixLog("enumeration start: \(imageCount) loaded image(s)")
+
+        let offset = UInt(mixTapPredicateOffset)
+        var matched: UnsafeRawPointer?
         for index in 0..<imageCount {
             guard let header = _dyld_get_image_header(index) else { continue }
             let headerRaw = UnsafeRawPointer(header)
             let base = UInt(bitPattern: headerRaw)
-            guard let text = textSegment(of: headerRaw) else { continue }
             let namePtr = _dyld_get_image_name(index)
             let name = namePtr != nil ? String(cString: namePtr!) : "?"
-            guard UInt(text.size) > (text.address - base) + UInt(mixTapPredicateOffset) + 4 else { continue }
-            let wordAddr = base + UInt(mixTapPredicateOffset)
-            guard let wordPtr = UnsafeRawPointer(bitPattern: wordAddr) else { continue }
-            let word = wordPtr.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
-            if word == mixTapPredicateFirstWord {
-                eeveeLog("[Shrubify][MixCap] tap predicate matched in image \(index) \(name) at \(String(wordAddr, radix: 16)) (base \(String(base, radix: 16)), text \(String(text.size, radix: 16)))")
-                patchTapPredicateCode(at: wordPtr)
-                return
+            let magic = headerRaw.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
+            guard magic == 0xFEEDFACF else {
+                mixLog("image \(index) \(name) non-64 magic \(String(magic, radix: 16))")
+                continue
             }
-            if text.size >= 0x08000000 {
-                largeImages.append((index, name, base, text.size, word))
+            let filetype = headerRaw.loadUnaligned(fromByteOffset: 12, as: UInt32.self)
+            guard let text = textSegment(of: headerRaw) else { continue }
+            let hasWord = UInt(text.size) > offset + 4
+            var word: UInt32 = 0
+            if hasWord, let ptr = UnsafeRawPointer(bitPattern: base + offset) {
+                word = ptr.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
+            }
+            if index == 0 || filetype == 2 || text.size >= 0x01000000 || name.lowercased().contains("spotify") {
+                mixLog("image \(index) \(name) type=\(filetype) base=\(String(base, radix: 16)) text=\(String(text.size, radix: 16)) word@5ec1088=\(hasWord ? String(word, radix: 16) : "out")")
+            }
+            if hasWord && word == mixTapPredicateFirstWord,
+               let ptr = UnsafeRawPointer(bitPattern: base + offset),
+               signatureMatches(at: ptr) {
+                matched = ptr
+                mixLog("full signature matched in image \(index) \(name) at \(String(base + offset, radix: 16)) (base \(String(base, radix: 16)), text \(String(text.size, radix: 16)), type \(filetype))")
+                break
             }
         }
-
-        let summary = largeImages.map { item -> String in
-            "\(item.index):\(item.name) base=\(String(item.base, radix: 16)) text=\(String(item.textSize, radix: 16)) word=\(String(item.word, radix: 16))"
-        }.joined(separator: " | ")
-        eeveeLog("[Shrubify][MixCap] tap predicate not at standard offset in \(imageCount) image(s); large candidates: \(summary)")
-
-        // Fallback for an unexpected layout: signature-scan only the large
-        // images (the Spotify binary is the only multi-hundred-MB image).
-        typealias MemMemFn = @convention(c) (UnsafeRawPointer?, Int, UnsafeRawPointer?, Int) -> UnsafeRawPointer?
-        guard let memmemSym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "memmem") else { return }
-        let memmem = unsafeBitCast(memmemSym, to: MemMemFn.self)
-        let sig = mixTapPredicateSignature
-        for item in largeImages {
-            guard let textPtr = UnsafeRawPointer(bitPattern: item.base) else { continue }
-            let match: UnsafeRawPointer? = sig.withUnsafeBytes { buf in
-                memmem(textPtr, item.textSize, buf.baseAddress, buf.count)
-            }
-            guard let hit = match else { continue }
-            eeveeLog("[Shrubify][MixCap] tap predicate found by signature in image \(item.index) \(item.name) at \(String(UInt(bitPattern: hit), radix: 16))")
-            patchTapPredicateCode(at: hit)
+        guard let target = matched else {
+            mixLog("predicate signature not found in \(imageCount) image(s); not patched")
             return
         }
-        eeveeLog("[Shrubify][MixCap] tap predicate signature not found; not patched")
+        // Full __TEXT signature must match before touching code.
+        patchTapPredicateCode(at: target)
+    }
+
+    private static func signatureMatches(at target: UnsafeRawPointer) -> Bool {
+        for (i, byte) in mixTapPredicateSignature.enumerated() {
+            if target.loadUnaligned(fromByteOffset: i, as: UInt8.self) != byte { return false }
+        }
+        return true
     }
 
     // __TEXT (address, vmsize) of a 64-bit Mach-O image; nil for other images.
@@ -198,7 +209,7 @@ enum MixingCapabilityHook {
         let targetAddr = UInt(bitPattern: target)
         let first = target.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
         guard first == mixTapPredicateFirstWord else {
-            eeveeLog("[Shrubify][MixCap] matched signature but first word is \(String(first, radix: 16)); not patched")
+            mixLog("matched signature but first word is \(String(first, radix: 16)); not patched")
             return
         }
 
@@ -207,6 +218,7 @@ enum MixingCapabilityHook {
         let length = vm_size_t(pageSize)
         let mutable = UnsafeMutableRawPointer(mutating: target)
 
+        mixLog("patching code at \(String(targetAddr, radix: 16)) page \(String(pageStart, radix: 16)): calling vm_protect(RW|COPY)")
         // VM_PROT_COPY gives us a private writable copy of the signed code
         // page; fall back to plain RW if COPY is rejected.
         var kr = vm_protect(
@@ -216,6 +228,7 @@ enum MixingCapabilityHook {
             0,
             VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY
         )
+        mixLog("vm_protect(RW|COPY) returned \(kr)")
         if kr != KERN_SUCCESS {
             kr = vm_protect(
                 mach_task_self_,
@@ -224,9 +237,10 @@ enum MixingCapabilityHook {
                 0,
                 VM_PROT_READ | VM_PROT_WRITE
             )
+            mixLog("vm_protect(RW) returned \(kr)")
         }
         guard kr == KERN_SUCCESS else {
-            eeveeLog("[Shrubify][MixCap] tap predicate page not writable (kr=\(kr)); not patched")
+            mixLog("tap predicate page not writable (kr=\(kr)); not patched")
             return
         }
 
@@ -236,10 +250,14 @@ enum MixingCapabilityHook {
             guard let src = raw.baseAddress else { return }
             mutable.copyMemory(from: src, byteCount: raw.count)
         }
+        mixLog("patch bytes written")
         typealias IcacheInvalidateFn = @convention(c) (UnsafeMutableRawPointer?, Int) -> Void
         if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "sys_icache_invalidate") {
             let invalidate = unsafeBitCast(sym, to: IcacheInvalidateFn.self)
             invalidate(mutable, patch.count * MemoryLayout<UInt32>.size)
+            mixLog("icache invalidated")
+        } else {
+            mixLog("sys_icache_invalidate symbol unavailable")
         }
 
         _ = vm_protect(
@@ -249,9 +267,10 @@ enum MixingCapabilityHook {
             0,
             VM_PROT_READ | VM_PROT_EXECUTE
         )
+        mixLog("page restored to RX")
 
         let patched = target.loadUnaligned(fromByteOffset: 0, as: UInt32.self)
-        eeveeLog("[Shrubify][MixCap] tap predicate patched at \(String(targetAddr, radix: 16)): \(String(first, radix: 16)) -> \(String(patched, radix: 16))")
+        mixLog("tap predicate patched at \(String(targetAddr, radix: 16)): \(String(first, radix: 16)) -> \(String(patched, radix: 16))")
     }
 
     /// Mixing-capability getter selectors we force to YES. Exact match is the
