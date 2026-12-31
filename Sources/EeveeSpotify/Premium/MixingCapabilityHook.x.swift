@@ -113,7 +113,7 @@ enum MixingCapabilityHook {
             return
         }
 
-        let first = target.load(as: UInt32.self)
+        let first = target.load(fromByteOffset: 0, as: UInt32.self)
         guard first == mixTapPredicateFirstWord else {
             eeveeLog("[Shrubify][MixCap] tap predicate fingerprint mismatch at \(String(targetAddr, radix: 16)): found \(String(first, radix: 16))")
             return
@@ -152,7 +152,11 @@ enum MixingCapabilityHook {
             guard let src = raw.baseAddress else { return }
             target.copyMemory(from: src, byteCount: raw.count)
         }
-        sys_icache_invalidate(target, rawByteCount(2))
+        typealias IcacheInvalidateFn = @convention(c) (UnsafeMutableRawPointer?, Int) -> Void
+        if let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "sys_icache_invalidate") {
+            let invalidate = unsafeBitCast(sym, to: IcacheInvalidateFn.self)
+            invalidate(target, rawByteCount(2))
+        }
 
         _ = vm_protect(
             mach_task_self_,
@@ -162,7 +166,7 @@ enum MixingCapabilityHook {
             VM_PROT_READ | VM_PROT_EXECUTE
         )
 
-        let patched = target.load(as: UInt32.self)
+        let patched = target.load(fromByteOffset: 0, as: UInt32.self)
         eeveeLog("[Shrubify][MixCap] tap predicate patched at \(String(targetAddr, radix: 16)): \(String(first, radix: 16)) -> \(String(patched, radix: 16))")
     }
 
